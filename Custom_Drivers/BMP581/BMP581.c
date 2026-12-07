@@ -12,11 +12,8 @@
 #define BMP581_SOFT_RESET        0xB6U
 #define BMP581_DATA_READY_MASK   0x01U
 
-/* Pressure enabled, pressure oversampling 16x, temperature oversampling 1x. */
 #define BMP581_OSR_10HZ          0x60U
-/* Deep standby disabled, 10 Hz output data rate, standby mode. */
 #define BMP581_STANDBY_10HZ      0xDCU
-/* Deep standby disabled, 10 Hz output data rate, normal mode. */
 #define BMP581_NORMAL_10HZ       0xDDU
 
 static uint8_t BMP581_IsValid(const BMP581_t *sensor)
@@ -94,10 +91,8 @@ HAL_StatusTypeDef BMP581_Init(BMP581_t *sensor,
     }
 
     sensor->hi2c = hi2c;
-    /* STM32 HAL expects the 7-bit I2C address shifted left by one bit. */
     sensor->address = (uint16_t)i2c_address << 1U;
 
-    /* The BMP581 needs 2 ms after power-up before its first communication. */
     HAL_Delay(2U);
     status = BMP581_CheckChipId(sensor);
     if (status != HAL_OK)
@@ -111,7 +106,6 @@ HAL_StatusTypeDef BMP581_Init(BMP581_t *sensor,
         return status;
     }
 
-    /* The BMP581 datasheet specifies 2 ms after a soft reset. */
     HAL_Delay(2U);
     return BMP581_CheckChipId(sensor);
 }
@@ -120,7 +114,6 @@ HAL_StatusTypeDef BMP581_Start10Hz(BMP581_t *sensor)
 {
     HAL_StatusTypeDef status;
 
-    /* Settings can only be changed while the sensor is in standby mode. */
     status = BMP581_WriteRegister(sensor, BMP581_REG_ODR_CONFIG, BMP581_STANDBY_10HZ);
     if (status != HAL_OK)
     {
