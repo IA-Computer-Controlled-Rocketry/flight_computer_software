@@ -13,9 +13,10 @@
 #define CMD_READ_ID         0x9F
 
 #define STATUS_BUSY         0x01    // bit 0 of the status register is 1 while the chip is busy
+#define STATUS_WRITE_ENABLED 0x02   // bit 1 is 1 after a write enable command worked
 
 // Timeouts in ms, a little longer than the worst case times in the datasheet
-#define SPI_TIMEOUT             100
+#define SPI_TIMEOUT             10      // plenty for 4 KB at 8 MBits/s, short enough to use in flight
 #define PAGE_WRITE_TIMEOUT      5
 #define SECTOR_ERASE_TIMEOUT    500
 #define BLOCK_ERASE_TIMEOUT     2500
@@ -52,27 +53,39 @@ static HAL_StatusTypeDef send_single_command(W25Q_Handle *flash, uint8_t command
     return result;
 }
 
-// The chip has to be told "write enable" before every write or erase
+static HAL_StatusTypeDef read_status(W25Q_Handle *flash, uint8_t *status)
+{
+    uint8_t command = CMD_READ_STATUS;
+
+    chip_select(flash);
+    HAL_StatusTypeDef result = HAL_SPI_Transmit(flash->spi, &command, 1, SPI_TIMEOUT);
+    if (result == HAL_OK) {
+        result = HAL_SPI_Receive(flash->spi, status, 1, SPI_TIMEOUT);
+    }
+    chip_deselect(flash);
+    return result;
+}
+
+// The chip has to be told "write enable" before every write or erase. Checking that it
+// worked also catches a chip that died or came loose, which would look "not busy" forever.
 static HAL_StatusTypeDef write_enable(W25Q_Handle *flash)
 {
-    return send_single_command(flash, CMD_WRITE_ENABLE);
+    uint8_t status = 0;
+
+    if (send_single_command(flash, CMD_WRITE_ENABLE) != HAL_OK || read_status(flash, &status) != HAL_OK) {
+        return HAL_ERROR;
+    }
+    return (status & (STATUS_WRITE_ENABLED | STATUS_BUSY)) == STATUS_WRITE_ENABLED ? HAL_OK : HAL_ERROR;
 }
 
 // Keeps checking the status register until the chip is done with a write/erase
 static HAL_StatusTypeDef wait_until_ready(W25Q_Handle *flash, uint32_t timeout_ms)
 {
-    uint8_t command = CMD_READ_STATUS;
     uint8_t status = 0;
     uint32_t start_time = HAL_GetTick();
 
     while (HAL_GetTick() - start_time < timeout_ms) {
-        chip_select(flash);
-        HAL_StatusTypeDef result = HAL_SPI_Transmit(flash->spi, &command, 1, SPI_TIMEOUT);
-        if (result == HAL_OK) {
-            result = HAL_SPI_Receive(flash->spi, &status, 1, SPI_TIMEOUT);
-        }
-        chip_deselect(flash);
-
+        HAL_StatusTypeDef result = read_status(flash, &status);
         if (result != HAL_OK) {
             return result;
         }
@@ -293,10 +306,14 @@ HAL_StatusTypeDef W25Q_LogData(W25Q_Handle *flash, const void *data, uint32_t le
     memcpy(entry, data, length);
     entry[length] = length;
 
-    // W25Q_WriteData returns an error if the chip is full, so the log never wraps around
-    HAL_StatusTypeDef result = W25Q_WriteData(flash, flash->next_log_address, entry, length + 1);
-    if (result == HAL_OK) {
-        flash->next_log_address += length + 1;
+    // Stop when the chip is full, so the log never wraps around
+    if (!is_valid_range(flash->next_log_address, length + 1)) {
+        return HAL_ERROR;
     }
+
+    // Move on even if the write failed. Part of it may be on the chip already, and
+    // writing the next entry on top of that would ruin both.
+    HAL_StatusTypeDef result = W25Q_WriteData(flash, flash->next_log_address, entry, length + 1);
+    flash->next_log_address += length + 1;
     return result;
 }

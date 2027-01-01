@@ -26,7 +26,7 @@
 #define BMP581_I2C_ADDRESS_HIGH  0x47U
 
 #ifndef BMP581_I2C_TIMEOUT_MS
-#define BMP581_I2C_TIMEOUT_MS    100U
+#define BMP581_I2C_TIMEOUT_MS    5U     /* short, so a bad bus can't stall the flight loop */
 #endif
 
 typedef struct

@@ -1,6 +1,7 @@
 #include "BMP581.h"
 
 #define BMP581_REG_CHIP_ID       0x01U
+#define BMP581_REG_INT_SOURCE    0x15U
 #define BMP581_REG_TEMP_DATA     0x1DU
 #define BMP581_REG_INT_STATUS    0x27U
 #define BMP581_REG_OSR_CONFIG    0x36U
@@ -127,7 +128,17 @@ HAL_StatusTypeDef BMP581_Start10Hz(BMP581_t *sensor)
         return status;
     }
 
+    /* The datasheet asks for 2.5 ms in standby before changing modes again. */
+    HAL_Delay(3U);
+
     status = BMP581_WriteRegister(sensor, BMP581_REG_OSR_CONFIG, BMP581_OSR_10HZ);
+    if (status != HAL_OK)
+    {
+        return status;
+    }
+
+    /* INT_STATUS only reports data ready if it is enabled as a source. */
+    status = BMP581_WriteRegister(sensor, BMP581_REG_INT_SOURCE, BMP581_DATA_READY_MASK);
     if (status != HAL_OK)
     {
         return status;
